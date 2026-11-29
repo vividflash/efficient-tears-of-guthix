@@ -3,9 +3,8 @@ plugins {
 }
 
 group = 'com.vividflash'
-version = '0.5.1'
 
-def runeLiteVersion = '1.13.4'
+def runeLiteVersion = 'latest.release'
 
 repositories {
     mavenLocal()
@@ -32,3 +31,5 @@ tasks.withType(JavaCompile) {
 test {
     useJUnit()
 }
+
+if (file('dev.gradle').exists()) { apply from: 'dev.gradle' }

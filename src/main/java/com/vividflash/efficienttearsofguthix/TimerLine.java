@@ -39,14 +39,15 @@ final class TimerLine
 
     // Sets the line to the entry timing at Juna or the session ticks left. False when there is
     // neither, or the info panel is off.
-    static boolean update(StreamAdvisor advisor, LineComponent line)
+    static boolean update(StreamAdvisor advisor, NextRun nextRun, LineComponent line)
     {
         if (!advisor.showInfo())
         {
             return false;
         }
 
-        int entryWait = advisor.entryWait();
+        // no entry timing while the next run is known not to be open
+        int entryWait = nextRun.closed() ? -1 : advisor.entryWait();
         int ticksLeft = advisor.ticksLeft();
         if (entryWait == 0)
         {

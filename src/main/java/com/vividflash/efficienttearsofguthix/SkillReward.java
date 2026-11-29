@@ -75,12 +75,13 @@ public class SkillReward
     // The game's line on the first login of the day while the next run is open.
     static final String ELIGIBLE_MESSAGE = "You are eligible to drink from the Tears of Guthix.";
     // The game's line at the end of a run.
-    private static final String RUN_END_MESSAGE = "Tears collected: ";
+    static final String RUN_END_MESSAGE = "Tears collected: ";
     // The game's line when the time in the cave ends, before the reward.
     private static final String TIME_UP_MESSAGE = "Your time in the cave is up.";
     // Ticks after the end line to wait for the reward's XP.
-    private static final int SUMMARY_WAIT_TICKS = 3;
-
+    static final int SUMMARY_WAIT_TICKS = 3;
+    // No rule replay in the summary.
+    static final int NO_REPLAY = Integer.MIN_VALUE;
 
     @Inject
     private Client client;
@@ -129,6 +130,11 @@ public class SkillReward
     private volatile int summaryTears = -1;
     // Ticks left to wait for the reward's XP.
     private int summaryWait;
+    // The tick the time in the cave ended on while the rule replay is still to run, -1 otherwise.
+    private int replayAfterTick = -1;
+    // The rule replay's tears at reaction 0 and 1 for the summary, NO_REPLAY when skipped.
+    private int replay0 = NO_REPLAY;
+    private int replay1 = NO_REPLAY;
 
     void start()
     {
@@ -140,6 +146,7 @@ public class SkillReward
         reminded = false;
         rewardStartXp = null;
         summaryTears = -1;
+        replayAfterTick = -1;
         Arrays.fill(lastXp, -1);
         runOpen.clear();
         readConfig();
@@ -186,6 +193,11 @@ public class SkillReward
         try
         {
             GameState state = event.getGameState();
+            if (log.isDebugEnabled())
+            {
+                log.debug("[reminder] state {} fromLogin {} pending {} xp {}",
+                    state, fromLoginScreen, loginPending, client.getOverallExperience());
+            }
             if (state == GameState.LOGGED_IN)
             {
                 loginPending = fromLoginScreen;
@@ -211,6 +223,7 @@ public class SkillReward
                 junaPending = false;
                 rewardStartXp = null;
                 summaryTears = -1;
+                replayAfterTick = -1;
                 Arrays.fill(lastXp, -1);
             }
         }
@@ -272,6 +285,10 @@ public class SkillReward
             else if (advisor.inArea() && event.getMessage().contains(TIME_UP_MESSAGE) && config.runSummary())
             {
                 rewardStartXp = client.getSkillExperiences().clone();
+                // the replay runs on a later tick, not while the run is still live
+                replayAfterTick = client.getTickCount();
+                replay0 = NO_REPLAY;
+                replay1 = NO_REPLAY;
                 log.debug("[summary] XP read at the end of the time");
             }
         }
@@ -286,7 +303,12 @@ public class SkillReward
     {
         try
         {
-            if (summaryTears >= 0)
+            if (replayAfterTick >= 0 && client.getTickCount() > replayAfterTick)
+            {
+                replayAfterTick = -1;
+                replayRule();
+            }
+            if (summaryTears >= 0 && replayAfterTick < 0)
             {
                 postSummary();
             }
@@ -381,10 +403,28 @@ public class SkillReward
         }
         if (gained != null)
         {
-            remind(summaryLine(summaryTears, gained, now[gained.ordinal()] - rewardStartXp[gained.ordinal()]));
+            remind(summaryLines(summaryTears, gained, now[gained.ordinal()] - rewardStartXp[gained.ordinal()],
+                replay0, replay1));
         }
         rewardStartXp = null;
         summaryTears = -1;
+    }
+
+    // Plays the wall rule over the recorded session at reaction 0 and 1, each with the early last
+    // blue the reaction speed setting gives it. Skipped unless every session tick was recorded.
+    private void replayRule()
+    {
+        RuleReplay replay = advisor.ruleReplay();
+        if (replay.complete())
+        {
+            replay0 = replay.replay(0, false);
+            replay1 = replay.replay(1, true);
+        }
+        if (log.isDebugEnabled())
+        {
+            log.debug("[summary] rule replay ticks {}/{} start {},{} -> {} at 0, {} at 1", replay.recorded(),
+                replay.length(), replay.startX(), replay.startY(), replay0, replay1);
+        }
     }
 
     // The number after the game's end of run prefix, 0 when it cannot be read.
@@ -417,9 +457,13 @@ public class SkillReward
         return best;
     }
 
-    static String summaryLine(int tears, Skill skill, int xp)
+    // The summary, with the rule replay on a line of its own when it ran.
+    static String[] summaryLines(int tears, Skill skill, int xp, int replay0, int replay1)
     {
-        return "Tears of Guthix: " + tears + " tears, " + QuantityFormatter.formatNumber(xp) + " " + skill.getName() + " XP.";
+        String line = "Tears of Guthix: " + tears + " tears, " + QuantityFormatter.formatNumber(xp) + " " + skill.getName() + " XP.";
+        return replay0 == NO_REPLAY || replay1 == NO_REPLAY ? new String[] {line}
+            : new String[] {line, "Perfect Run Result: " + replay0 + " at 0 Reaction Speed, " + replay1
+                + " at 1 Tick Reaction Speed."};
     }
 
     // Per entry of ORDER, whether the game counts that skill.
@@ -469,18 +513,27 @@ public class SkillReward
     }
 
     // The game's eligible line was seen today on this account and no run has ended since.
-    private boolean runOpen()
+    boolean runOpen()
     {
         return LocalDate.now(ZoneOffset.UTC).equals(runOpen.get(client.getAccountHash()));
     }
 
-    private void remind(String message)
+    // One chat message, each line after a line break, so it carries a single timestamp.
+    private void remind(String... lines)
     {
+        StringBuilder text = new StringBuilder();
+        for (String line : lines)
+        {
+            if (text.length() > 0)
+            {
+                // the builder escapes tags, so the break goes between built pieces
+                text.append("<br>");
+            }
+            text.append(new ChatMessageBuilder().append(line).build());
+        }
         chatMessageManager.queue(QueuedMessage.builder()
             .type(ChatMessageType.CONSOLE)
-            .runeLiteFormattedMessage(new ChatMessageBuilder()
-                .append(message)
-                .build())
+            .runeLiteFormattedMessage(text.toString())
             .build());
     }
 }

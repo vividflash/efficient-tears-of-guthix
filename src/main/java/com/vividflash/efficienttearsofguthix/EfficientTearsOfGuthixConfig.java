@@ -364,9 +364,21 @@ public interface EfficientTearsOfGuthixConfig extends Config
     }
 
     @ConfigItem(
+        keyName = "nextRun",
+        name = "Next run",
+        description = "At Juna, counted from runs the plugin has seen",
+        section = interfaceSection,
+        position = 65
+    )
+    default boolean nextRun()
+    {
+        return true;
+    }
+
+    @ConfigItem(
         keyName = "runSummary",
         name = "Run summary",
-        description = "Chat message after the reward with the tears and XP gained",
+        description = "Chat message after the reward with the tears and XP gained, and the perfect run result",
         section = interfaceSection,
         position = 70
     )

@@ -42,15 +42,16 @@ import net.runelite.client.ui.overlay.components.LayoutableRenderableEntity;
 import net.runelite.client.ui.overlay.components.LineComponent;
 import net.runelite.client.ui.overlay.components.SplitComponent;
 
-// Stream order and at Juna the XP skill, rebuilt only when one of them or a setting changes. Below
-// them the timer line, whose text is updated in place once per game tick, unless the timer has its
-// own box.
+// Stream order and at Juna the XP skill and next run, rebuilt only when one of them or a setting
+// changes. Below them the timer line, whose text is updated in place once per game tick, unless the
+// timer has its own box.
 @Slf4j
 class InfoOverlay extends OverlayPanel
 {
     private final StreamAdvisor advisor;
     private final SkillReward skillReward;
     private final SkillIconManager skillIconManager;
+    private final NextRun nextRun;
 
     private final LineComponent timer = LineComponent.builder().build();
     private int builtInfoRevision = -1;
@@ -58,11 +59,13 @@ class InfoOverlay extends OverlayPanel
     private boolean timerShown;
 
     @Inject
-    InfoOverlay(StreamAdvisor advisor, SkillReward skillReward, SkillIconManager skillIconManager)
+    InfoOverlay(StreamAdvisor advisor, SkillReward skillReward, SkillIconManager skillIconManager,
+        NextRun nextRun)
     {
         this.advisor = advisor;
         this.skillReward = skillReward;
         this.skillIconManager = skillIconManager;
+        this.nextRun = nextRun;
         setPosition(OverlayPosition.TOP_LEFT);
         setLayer(OverlayLayer.ABOVE_WIDGETS);
         setClearChildren(false);
@@ -83,7 +86,7 @@ class InfoOverlay extends OverlayPanel
             if (revision != timerRevision)
             {
                 timerRevision = revision;
-                boolean shown = !advisor.splitTimer() && TimerLine.update(advisor, timer);
+                boolean shown = !advisor.splitTimer() && TimerLine.update(advisor, nextRun, timer);
                 rebuild |= shown != timerShown;
                 timerShown = shown;
             }
@@ -143,6 +146,37 @@ class InfoOverlay extends OverlayPanel
                     .build())
                 .orientation(ComponentOrientation.HORIZONTAL)
                 .gap(new Point(4, 0))
+                .build());
+        }
+
+        String next = entrance ? nextRun.next() : null;
+        if (next != null)
+        {
+            lines.add(LineComponent.builder()
+                .left("Next run:")
+                .right(next)
+                .rightColor(NextRun.READY.equals(next) ? Color.GREEN : Color.WHITE)
+                .build());
+        }
+        String needs = entrance ? nextRun.needs() : null;
+        if (NextRun.MET.equals(needs))
+        {
+            lines.add(LineComponent.builder()
+                .left("Requirement:")
+                .right(needs)
+                .rightColor(Color.GREEN)
+                .build());
+        }
+        else if (needs != null)
+        {
+            // in one piece it wraps to three lines at the panel's width
+            int split = needs.indexOf(NextRun.NEEDS_BREAK) + NextRun.NEEDS_BREAK.length();
+            lines.add(LineComponent.builder()
+                .left("Needs:")
+                .right(needs.substring(0, split).trim())
+                .build());
+            lines.add(LineComponent.builder()
+                .right(needs.substring(split))
                 .build());
         }
 

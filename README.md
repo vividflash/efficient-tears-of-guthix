@@ -58,5 +58,8 @@ Works on `GGGBBB` and `BBBGGG` worlds.
   bar as the bar empties. Default `off`.
 - **Login reminder**: chat message on login naming the skill that gets the XP
   while a run is open. Default `off`.
+- **Next run**: at Juna, the time until the next run, counted from runs the
+  plugin has seen, and the XP or quest point still needed. Default `on`.
 - **Run summary**: chat message after the reward with the tears and XP
-  gained. Default `on`.
+  gained, and the perfect run result at reaction speed `0` and `1`. Default
+  `on`.

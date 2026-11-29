@@ -41,10 +41,13 @@ class TimerOverlay extends OverlayPanel
     private int timerRevision = -1;
     private boolean timerShown;
 
+    private final NextRun nextRun;
+
     @Inject
-    TimerOverlay(StreamAdvisor advisor)
+    TimerOverlay(StreamAdvisor advisor, NextRun nextRun)
     {
         this.advisor = advisor;
+        this.nextRun = nextRun;
         setPosition(OverlayPosition.TOP_LEFT);
         setLayer(OverlayLayer.ABOVE_WIDGETS);
         setClearChildren(false);
@@ -70,7 +73,7 @@ class TimerOverlay extends OverlayPanel
             if (revision != timerRevision)
             {
                 timerRevision = revision;
-                timerShown = TimerLine.update(advisor, timer);
+                timerShown = TimerLine.update(advisor, nextRun, timer);
             }
             return timerShown ? super.render(graphics) : null;
         }

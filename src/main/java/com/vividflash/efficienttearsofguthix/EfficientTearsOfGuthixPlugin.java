@@ -52,8 +52,10 @@ public class EfficientTearsOfGuthixPlugin extends Plugin
     private static final String LAST_SEEN_VERSION_KEY = "lastSeenVersion";
 
     // The release the one-time notice below belongs to, not the packaged version.
-    static final String VERSION = "0.5";
-    private static final String UPDATE_MESSAGE = "Efficient ToG " + VERSION + ": Option to Block Entry during the chat unless your Timing is correct";
+    static final String VERSION = "0.6";
+    private static final String UPDATE_MESSAGE =
+        "Efficient ToG v" + VERSION
+            + ": Next Run Countdown at Juna, Perfect Run Result in the Run Summary";
 
     // Dark red for the one-time notice, legible on either chatbox background.
     private static final Color UPDATE_MESSAGE_COLOR = new Color(0x8B0000);
@@ -75,6 +77,9 @@ public class EfficientTearsOfGuthixPlugin extends Plugin
 
     @Inject
     private SkillReward skillReward;
+
+    @Inject
+    private NextRun nextRun;
 
     @Inject
     private EntryGuard entryGuard;
@@ -105,6 +110,8 @@ public class EfficientTearsOfGuthixPlugin extends Plugin
         eventBus.register(streamAdvisor);
         skillReward.start();
         eventBus.register(skillReward);
+        nextRun.start();
+        eventBus.register(nextRun);
         entryGuard.start();
         eventBus.register(entryGuard);
         targetOverlay.configChanged();
@@ -125,6 +132,7 @@ public class EfficientTearsOfGuthixPlugin extends Plugin
         overlayManager.remove(barTicksOverlay);
         eventBus.unregister(entryGuard);
         entryGuard.stop();
+        eventBus.unregister(nextRun);
         eventBus.unregister(skillReward);
         skillReward.stop();
         eventBus.unregister(streamAdvisor);
@@ -159,11 +167,14 @@ public class EfficientTearsOfGuthixPlugin extends Plugin
     @Subscribe
     public void onConfigChanged(ConfigChanged event)
     {
-        // the notice's stored version is no setting: nothing to read again
-        if (CONFIG_GROUP.equals(event.getGroup()) && !LAST_SEEN_VERSION_KEY.equals(event.getKey()))
+        // the notice's stored version and the RS profile's last run are no settings: nothing to
+        // read again
+        if (CONFIG_GROUP.equals(event.getGroup()) && event.getProfile() == null
+            && !LAST_SEEN_VERSION_KEY.equals(event.getKey()))
         {
             // before the advisor: its revision bump rebuilds overlays that read these caches
             skillReward.configChanged();
+            nextRun.configChanged();
             entryGuard.configChanged();
             targetOverlay.configChanged();
             streamAdvisor.configChanged();
