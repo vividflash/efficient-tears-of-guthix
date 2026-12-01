@@ -26,8 +26,8 @@ package com.vividflash.efficienttearsofguthix;
 
 // Records the streams of a session tick by tick and plays the target rule over them afterwards:
 // per tick a step towards the clicked wall, a collected tick after TargetRule.START_DELAY on a
-// blue wall counts 1, on a green wall -1 down to 0, and clicks follow the targets by the reaction in ticks.
-// No client types, so it can be unit tested.
+// blue wall counts 1, on a green wall -1 down to 0, and clicks follow the targets by the reaction
+// in ticks. No client types, so it can be unit tested.
 final class RuleReplay
 {
     private static final int WALLS = TogLayout.WALLS;
@@ -114,8 +114,9 @@ final class RuleReplay
         return replay(colours, untilMoves, length, startX, startY, reaction, earlyLast);
     }
 
-    // Replay tears (blue ticks minus green ticks collected, never below 0) over a session of this many ticks.
-    // The walk starts from the given tile when it is on the floor, else from the entry tile.
+    // Replay tears (blue ticks minus green ticks collected, never below 0) over a session of this
+    // many ticks. The walk starts from the given tile when it is on the floor, else from the entry
+    // tile.
     //
     // - colours, untilMoves: per session tick and wall, at u * WALLS + wall
     static int replay(int[] colours, int[] untilMoves, int length, int x, int y, int reaction, boolean earlyLast)

@@ -50,9 +50,8 @@ import net.runelite.client.chat.QueuedMessage;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.util.QuantityFormatter;
 
-// The skill the tears' XP goes to if played now, the login reminder from the game's line that
-// the next run is open until the run is done, the day ends or the plugin stops, and the end of
-// run summary.
+// The skill the tears' XP goes to if played now, the login reminder while a run is open, and the
+// end of run summary.
 @Slf4j
 @Singleton
 public class SkillReward
@@ -104,7 +103,8 @@ public class SkillReward
     private volatile boolean eligibleSeen;
     // Reminded since the last login, so the game's line after a flag reminder adds nothing.
     private volatile boolean reminded;
-    // Juna came into the scene: pick the skill on the next tick with stats loaded.
+    // Juna came into the scene, an XP gain or a setting change: pick the skill on the next tick in
+    // the area with stats loaded.
     private volatile boolean junaPending;
     // What set junaPending, for the debug log: juna, stat or config.
     private volatile String junaTrigger = "config";

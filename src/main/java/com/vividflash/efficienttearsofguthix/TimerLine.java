@@ -30,7 +30,7 @@ import net.runelite.client.ui.overlay.components.LineComponent;
 // The timer line shared by the info panel and the timer's own box.
 final class TimerLine
 {
-    // The edges of the enter window, two ticks or more from its best tick, which is now 4.
+    // The edges of the enter window: two or more ticks from its best tick, shown as "now 4".
     private static final Color EDGE_GREEN = new Color(0x9CD84A);
 
     private TimerLine()

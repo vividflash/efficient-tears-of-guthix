@@ -39,7 +39,7 @@ public interface EfficientTearsOfGuthixConfig extends Config
     @ConfigItem(
         keyName = "reactionSpeed",
         name = "Reaction speed",
-        description = "Ticks you take to click. At 1, the last blue stream shows the next wall a tick early",
+        description = "Ticks you take to click. At 1, the last blue stream of a burst shows the first blue wall a tick earlier and keeps it",
         position = 10
     )
     default ReactionSpeed reactionSpeed()
@@ -72,7 +72,7 @@ public interface EfficientTearsOfGuthixConfig extends Config
     @ConfigItem(
         keyName = "holdEntry",
         name = "Block entry unless correct timing",
-        description = "Stops you from entering until timing says now, while the Info panel is on",
+        description = "Holds Juna's last dialogue until the timing says now, while the Info panel is on",
         position = 35
     )
     default boolean holdEntry()
@@ -270,7 +270,7 @@ public interface EfficientTearsOfGuthixConfig extends Config
     @ConfigItem(
         keyName = "hideOrder",
         name = "Hide order past Juna",
-        description = "Hides the stream order inside the minigame",
+        description = "",
         section = interfaceSection,
         position = 15
     )
@@ -282,7 +282,7 @@ public interface EfficientTearsOfGuthixConfig extends Config
     @ConfigItem(
         keyName = "splitTimer",
         name = "Separate timer box",
-        description = "Enter timing and ticks left in their own box",
+        description = "Entry timing and ticks left in their own box",
         section = interfaceSection,
         position = 20
     )
@@ -342,7 +342,7 @@ public interface EfficientTearsOfGuthixConfig extends Config
     @ConfigItem(
         keyName = "ticksFollowBar",
         name = "Ticks left follows bar",
-        description = "The number stays centred above the remaining bar as the bar empties",
+        description = "Centred above the remaining bar, not the full bar",
         section = interfaceSection,
         position = 57
     )
@@ -366,7 +366,7 @@ public interface EfficientTearsOfGuthixConfig extends Config
     @ConfigItem(
         keyName = "nextRun",
         name = "Next run",
-        description = "At Juna, counted from runs the plugin has seen",
+        description = "At Juna, time until the next run, counted from runs the plugin has seen, and the quest points or XP still needed",
         section = interfaceSection,
         position = 65
     )

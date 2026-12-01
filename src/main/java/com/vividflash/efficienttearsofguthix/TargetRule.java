@@ -95,7 +95,8 @@ final class TargetRule
     {
         // Wall to stand at, or -1.
         final int target;
-        // Nearest reachable blue wall other than the target, or -1.
+        // Next best reachable blue wall other than the target, -1 when none or on the early last
+        // blue.
         final int second;
         final Reason reason;
         // Wall whose collect tile the player stands on, or -1.

@@ -59,8 +59,7 @@ import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.util.ColorUtil;
 
 // Follows the streams, keeps the session countdown and applies the rule for the wall to stand at.
-// Every entry point catches its own failures, so a fault is logged once instead of on every tick or
-// frame. What the overlays and the menu handler need is worked out once per game tick and cached.
+// Every entry point catches its own failures, and report logs each distinct failure once. What the overlays and the menu handler need is worked out once per game tick and cached.
 @Slf4j
 @Singleton
 public class StreamAdvisor
