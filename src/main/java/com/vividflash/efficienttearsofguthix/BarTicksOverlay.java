@@ -76,6 +76,12 @@ class BarTicksOverlay extends Overlay
         setLayer(OverlayLayer.ABOVE_WIDGETS);
     }
 
+    // On the client thread, once the overlay is off.
+    void dropWidget()
+    {
+        widget = null;
+    }
+
     @Override
     public Dimension render(Graphics2D graphics)
     {
@@ -87,9 +93,13 @@ class BarTicksOverlay extends Overlay
                 builtRevision = revision;
                 int ticksLeft = advisor.ticksLeft();
                 Widget last = widget;
-                widget = advisor.ticksLeftPlace().inInterface() && ticksLeft > 0
+                widget = advisor.ticksAboveBar() && ticksLeft > 0
                     ? client.getWidget(InterfaceID.TogSidepanel.BAR)
                     : null;
+                if (widget != null && widget.isHidden())
+                {
+                    widget = null;
+                }
                 text = widget == null ? null : String.valueOf(ticksLeft);
                 int width = widget == null ? 0 : graphics.getFontMetrics().stringWidth(text);
                 boolean followBar = advisor.ticksFollowBar();
@@ -102,13 +112,9 @@ class BarTicksOverlay extends Overlay
                 }
                 if ((widget == null) != (last == null) && log.isDebugEnabled())
                 {
-                    log.debug("[bar] drawn {} place {} ticks left {}", widget != null, advisor.ticksLeftPlace(), ticksLeft);
+                    log.debug("[bar] drawn {} setting {} ticks left {}", widget != null, advisor.ticksAboveBar(), ticksLeft);
                 }
-                if (widget != null && widget.isHidden())
-                {
-                    widget = null;
-                }
-                else if (widget != null)
+                if (widget != null)
                 {
                     Rectangle bar = widget.getBounds();
                     if (!bar.equals(bounds))

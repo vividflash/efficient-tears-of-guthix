@@ -40,8 +40,10 @@ import net.runelite.client.input.KeyListener;
 import net.runelite.client.input.KeyManager;
 import net.runelite.client.util.Text;
 
-// Holds Juna's last dialogue, whose continue starts the walk in, until the enter timing says now.
-// Lets everything through while the timing is unknown or the info panel that shows it is off.
+// Holds Juna's last dialogue, whose continue starts the walk in, until the stream order is known and
+// supported and the enter timing says now. Lets everything through while the info panel that shows
+// them is off. With BBBGGG worlds blocked, one of those or an order not known yet is held whatever
+// the panel and the entry setting are.
 @Slf4j
 @Singleton
 public class EntryGuard implements KeyListener
@@ -118,7 +120,8 @@ public class EntryGuard implements KeyListener
 
         try
         {
-            setActive(enabled && advisor.showInfo() && advisor.entryWait() > 0 && entryDialogueOpen());
+            setActive((advisor.worldBlocked() || enabled && advisor.showInfo() && advisor.holdEntry())
+                && entryDialogueOpen());
         }
         catch (Exception e)
         {

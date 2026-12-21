@@ -123,7 +123,8 @@ final class RuleReplay
     {
         int px = TogLayout.startX(x, y);
         int py = TogLayout.startY(x, y);
-        int arrival = Integer.MIN_VALUE / 2;
+        // a session that starts on a collect tile waits the start delay from its first tick too
+        int arrival = 0;
         int destWall = -1;
         int prevTarget = -1;
         int[] targets = new int[length];
@@ -194,11 +195,7 @@ final class RuleReplay
         {
             for (int dy = -1; dy <= 1; dy++)
             {
-                if ((dx == 0 && dy == 0) || !TogLayout.isFloor(x + dx, y + dy))
-                {
-                    continue;
-                }
-                if (dx != 0 && dy != 0 && (!TogLayout.isFloor(x + dx, y) || !TogLayout.isFloor(x, y + dy)))
+                if (!TogLayout.canStep(x, y, dx, dy))
                 {
                     continue;
                 }

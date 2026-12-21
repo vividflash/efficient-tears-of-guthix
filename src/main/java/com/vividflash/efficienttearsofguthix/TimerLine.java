@@ -62,7 +62,7 @@ final class TimerLine
             line.setRight(entryWait + " ticks");
             line.setRightColor(Color.WHITE);
         }
-        else if (ticksLeft > 0 && advisor.ticksLeftPlace().inOverlay())
+        else if (ticksLeft > 0 && advisor.ticksInPanel())
         {
             line.setLeft("Ticks left:");
             line.setRight(String.valueOf(ticksLeft));

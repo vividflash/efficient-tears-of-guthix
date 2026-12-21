@@ -24,28 +24,17 @@
  */
 package com.vividflash.efficienttearsofguthix;
 
-// Where the session ticks left show.
-public enum TicksLeftPlace
+// What to do on worlds with the BBBGGG stream order.
+public enum BlueFirstWorlds
 {
-    OVERLAY("Overlay"),
-    INTERFACE("Interface"),
-    BOTH("Both");
+    ALLOW("Allow"),
+    BLOCK("Block");
 
     private final String label;
 
-    TicksLeftPlace(String label)
+    BlueFirstWorlds(String label)
     {
         this.label = label;
-    }
-
-    boolean inOverlay()
-    {
-        return this != INTERFACE;
-    }
-
-    boolean inInterface()
-    {
-        return this != OVERLAY;
     }
 
     @Override

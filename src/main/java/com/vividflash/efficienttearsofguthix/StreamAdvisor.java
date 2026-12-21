@@ -70,8 +70,8 @@ public class StreamAdvisor
     static final long TEAR_CHANGE_NANOS = TimeUnit.MILLISECONDS.toNanos(1800);
     private static final TearChange[] NO_TEAR_CHANGES = new TearChange[0];
 
-    private static final Color BLUE_STREAM = new Color(0, 150, 255);
-    private static final Color GREEN_STREAM = Color.GREEN;
+    private static final String BLUE_TAG = ColorUtil.colorTag(new Color(0, 150, 255));
+    private static final String GREEN_TAG = ColorUtil.colorTag(Color.GREEN);
 
     // One change of the tear counter, with its text ready to draw.
     static final class TearChange
@@ -87,6 +87,24 @@ public class StreamAdvisor
             this.nanos = nanos;
         }
     }
+
+    // A stand-in player that walks a session on the cave floor.
+    interface Ghost
+    {
+        // Back on the entry tile with a full countdown.
+        void reset();
+
+        // One game tick: a step towards the target wall, -1 for none. Returns the tile stood on
+        // after it.
+        WorldPoint step(int target);
+
+        // Session countdown as the varbit would read after the step.
+        int countdown();
+    }
+
+    // Set by the dev launcher only: its tile and countdown replace the player's, so the drawing
+    // inside can be checked from Juna. Null in a normal client.
+    static Ghost ghost;
 
     private final StreamTracker tracker = new StreamTracker();
     // The streams of the session in the cave, for the rule replay in the run summary.
@@ -114,6 +132,9 @@ public class StreamAdvisor
     private volatile int[] marks = TargetRule.NO_MARKS;
     private volatile int ownWall = -1;
     private volatile int ownTicks;
+    // TargetRule.streamPlace of the blue stream on the wall stood at, 0 when unknown, none or not
+    // shown.
+    private volatile int ownPlace;
     // Ticks until the wait at the dry wall stood at ends, 0 when not waiting or the setting is off.
     private volatile int dryTicks;
     private volatile boolean shouldMove;
@@ -136,16 +157,21 @@ public class StreamAdvisor
     private volatile boolean hideOrder;
     private volatile boolean ticksFollowBar;
     private volatile boolean splitTimer;
-    private volatile TicksLeftPlace ticksLeftPlace = TicksLeftPlace.INTERFACE;
+    private volatile boolean ticksInPanel;
+    private volatile boolean ticksAboveBar;
     // False from a clear until the first game tick in the region: lastGameTick is stale until then.
     private volatile boolean ticked;
     private volatile boolean deprioritiseJuna;
     private volatile boolean deprioritiseGreen;
     private volatile boolean allowBlueFirst;
     private volatile boolean showTearChange;
-    // Either kind of wall mark is shown; marks are only worked out then.
+    // Either kind of wall mark can be drawn (possible marks only on a wall or tile highlight); marks
+    // are only worked out then.
     private volatile boolean showMarks;
     private volatile boolean showDryTicks;
+    // The stream countdown shows the stream's place in its burst, by colour or pips; the place is
+    // only worked out then.
+    private volatile boolean showPlace;
     private volatile boolean earlyLast;
     private volatile boolean runSummary;
 
@@ -191,18 +217,6 @@ public class StreamAdvisor
         catch (Exception e)
         {
             report("start", e);
-        }
-    }
-
-    void stop()
-    {
-        try
-        {
-            clear();
-        }
-        catch (Exception e)
-        {
-            report("stop", e);
         }
     }
 
@@ -281,7 +295,12 @@ public class StreamAdvisor
             baseX = view.getBaseX();
             baseY = view.getBaseY();
 
-            int countdown = client.getVarbitValue(VarbitID.TOG_COUNTDOWN);
+            Ghost stand = ghost;
+            if (stand != null)
+            {
+                position = stand.step(target);
+            }
+            int countdown = stand != null ? stand.countdown() : client.getVarbitValue(VarbitID.TOG_COUNTDOWN);
             // the varbit drops by 4 every 4 ticks: the ticks between its steps are counted here
             if (countdown != lastCountdown)
             {
@@ -317,9 +336,7 @@ public class StreamAdvisor
             else if (lastTears >= 0)
             {
                 // turned off: drop what is shown and reseed when turned on again
-                tearChanges.clear();
-                shownTearChanges = NO_TEAR_CHANGES;
-                lastTears = -1;
+                resetTearChanges();
             }
 
             if (readWalls(view))
@@ -514,23 +531,27 @@ public class StreamAdvisor
         hideOrder = config.hideOrder();
         ticksFollowBar = config.ticksFollowBar();
         splitTimer = config.splitTimer();
-        ticksLeftPlace = config.ticksLeftPlace();
+        ticksInPanel = config.ticksInPanel();
+        ticksAboveBar = config.ticksAboveBar();
         deprioritiseJuna = config.deprioritiseJuna();
         deprioritiseGreen = config.deprioritiseGreen();
-        allowBlueFirst = config.allowBlueFirst();
+        allowBlueFirst = config.blueFirstWorlds() != BlueFirstWorlds.BLOCK;
         showTearChange = config.showTearChange();
-        showMarks = config.showPossible() || config.showBad();
+        showMarks = config.badWallMarks() == BadWallMarks.MOVEMENT
+            || config.showPossible() && (config.highlightWall() || config.highlightTile());
         showDryTicks = config.showDryTicks();
+        showPlace = config.showStreamTicks()
+            && (config.streamTicksColours() != CountdownColours.PLAIN || config.streamTicksPips());
         earlyLast = config.reactionSpeed() == ReactionSpeed.ONE_TICK;
         runSummary = config.runSummary();
         if (log.isDebugEnabled())
         {
-            log.debug("[config] info {} hideOrder {} splitTimer {} ticksLeft {} tearChange {} marks {} dryTicks {} reaction {} allowBlueFirst {} deprioJuna {} deprioGreen {}",
-                showInfo, hideOrder, splitTimer, ticksLeftPlace, showTearChange, showMarks, showDryTicks, config.reactionSpeed(),
+            log.debug("[config] info {} hideOrder {} splitTimer {} ticksPanel {} ticksBar {} tearChange {} marks {} dryTicks {} reaction {} allowBlueFirst {} deprioJuna {} deprioGreen {}",
+                showInfo, hideOrder, splitTimer, ticksInPanel, ticksAboveBar, showTearChange, showMarks, showDryTicks, config.reactionSpeed(),
                 allowBlueFirst, deprioritiseJuna, deprioritiseGreen);
         }
         infoRevision.incrementAndGet();
-        // the timer overlays follow revision: a new Ticks left place shows before the next tick
+        // the timer overlays follow revision: a new Ticks left setting shows before the next tick
         revision.incrementAndGet();
     }
 
@@ -559,9 +580,14 @@ public class StreamAdvisor
         return showTearChange;
     }
 
-    TicksLeftPlace ticksLeftPlace()
+    boolean ticksInPanel()
     {
-        return ticksLeftPlace;
+        return ticksInPanel;
+    }
+
+    boolean ticksAboveBar()
+    {
+        return ticksAboveBar;
     }
 
     // The tile of this wall as of the last game tick, or null.
@@ -599,6 +625,13 @@ public class StreamAdvisor
         return ownTicks;
     }
 
+    // The place of the blue stream on the wall the player stands at in its burst: 1 to 3, 0 when
+    // unknown, not shown or there is none.
+    int ownPlace()
+    {
+        return ownPlace;
+    }
+
     int dryTicks()
     {
         return dryTicks;
@@ -610,10 +643,25 @@ public class StreamAdvisor
         return shouldMove;
     }
 
-    // Ticks to wait before the last dialog click at Juna, 0 for now, -1 when not waiting to enter.
+    // Ticks to wait before the last dialog click at Juna, 0 for now. -1 when there is no timing: away
+    // from Juna, the order unknown or not supported, or the run over.
     int entryWait()
     {
         return entryWait;
+    }
+
+    // Juna's last dialogue has to wait: the stream order is not known yet or not supported, or the
+    // timing is not now.
+    boolean holdEntry()
+    {
+        return entryWait > 0 || atEntrance && !orderSupported;
+    }
+
+    // At Juna while the setting blocks BBBGGG worlds, and this is one or the order is not known yet.
+    boolean worldBlocked()
+    {
+        String order = streamOrder;
+        return atEntrance && !allowBlueFirst && (order == null || StreamTracker.BLUE_FIRST_ORDER.equals(order));
     }
 
     int entryNowLeft()
@@ -636,14 +684,14 @@ public class StreamAdvisor
     // Logs each distinct failure once.
     void report(String where, Exception e)
     {
-        String key = where + ": " + e;
-        if (reported.size() < MAX_REPORTS && reported.add(key))
+        if (reported.size() < MAX_REPORTS && reported.add(where + ": " + e))
         {
             log.warn("stream advisor failure in {}", where, e);
         }
     }
 
-    private void clear()
+    // On a stop this runs on the client thread, like the ticks and frames that use the state.
+    void clear()
     {
         needsClear = false;
         ticked = false;
@@ -652,10 +700,10 @@ public class StreamAdvisor
         marks = TargetRule.NO_MARKS;
         ownWall = -1;
         ownTicks = 0;
+        ownPlace = 0;
         dryTicks = 0;
         shouldMove = false;
         entryWait = -1;
-        lastTears = -1;
         lastX = -1;
         lastY = -1;
         lastCountdown = -1;
@@ -663,8 +711,7 @@ public class StreamAdvisor
         ticksLeft = 0;
         counting = false;
         ruleReplay.reset();
-        tearChanges.clear();
-        shownTearChanges = NO_TEAR_CHANGES;
+        resetTearChanges();
         tracker.reset();
         if (atEntrance || streamOrder != null || orderSupported)
         {
@@ -680,6 +727,18 @@ public class StreamAdvisor
         orderSupported = false;
         Arrays.fill(wallTiles, null);
         revision.incrementAndGet();
+        if (ghost != null)
+        {
+            ghost.reset();
+        }
+    }
+
+    // Drops the shown tear changes; the next counter read reseeds.
+    private void resetTearChanges()
+    {
+        tearChanges.clear();
+        shownTearChanges = NO_TEAR_CHANGES;
+        lastTears = -1;
     }
 
     // The change of the tear counter to show, 0 for none. Inside the minigame the counter only goes
@@ -742,7 +801,7 @@ public class StreamAdvisor
         for (int i = 0; i < order.length(); i++)
         {
             char stream = order.charAt(i);
-            text.append(ColorUtil.prependColorTag(String.valueOf(stream), stream == 'G' ? GREEN_STREAM : BLUE_STREAM));
+            text.append(stream == 'G' ? GREEN_TAG : BLUE_TAG).append(stream);
         }
         return text.toString();
     }
@@ -805,11 +864,11 @@ public class StreamAdvisor
     // them is not in the scene. The view base is the one stored by this tick.
     private boolean readWalls(WorldView view)
     {
-        Arrays.fill(wallTiles, null);
         Scene scene = view == null ? null : view.getScene();
         Tile[][][] tiles = scene == null ? null : scene.getTiles();
         if (tiles == null || tiles.length <= TogLayout.PLANE || tiles[TogLayout.PLANE] == null)
         {
+            Arrays.fill(wallTiles, null);
             return false;
         }
 
@@ -837,6 +896,7 @@ public class StreamAdvisor
             int y = wallSceneY[wall];
             if (x < 0 || x >= plane.length || plane[x] == null || y < 0 || y >= plane[x].length)
             {
+                wallTiles[wall] = null;
                 complete = false;
                 continue;
             }
@@ -883,7 +943,10 @@ public class StreamAdvisor
         int standing = decision == null ? -1 : decision.playerWall;
         ownWall = standing;
         ownTicks = standing >= 0 && colours[standing] == TargetRule.BLUE ? untilMove[standing] : 0;
-        dryTicks = showDryTicks && decision != null && decision.reason == TargetRule.Reason.WAIT
+        ownPlace = showPlace && ownTicks > 0 ? TargetRule.streamPlace(standing, colours, untilMove, tracker.period()) : 0;
+        // told to stay at a dry wall: in the burst (WAIT) or before it with no blue in reach (NEAREST)
+        dryTicks = showDryTicks && standing >= 0 && decision.target == standing
+            && (decision.reason == TargetRule.Reason.WAIT || decision.reason == TargetRule.Reason.NEAREST)
             ? TargetRule.waitTicks(standing, colours, untilMove)
             : 0;
         shouldMove = decision != null && decision.target >= 0 && decision.target != standing;

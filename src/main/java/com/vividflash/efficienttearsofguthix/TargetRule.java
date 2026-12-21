@@ -121,25 +121,29 @@ final class TargetRule
     //   running
     // - earlyLast: on the last blue of a burst, target the wall the first blue moved to as soon as
     //   it lands, and keep it until the move, so the click can be timed on the stream countdown
-    // - collect: ticks of collecting each wall still offers; walls are only ranked by it in the
+    // - collect: ticks of collecting each blue wall still offers; walls are only ranked by it in the
     //   endgame
     static Decision decide(int[] colour, int[] ticksUntilMove, int playerX, int playerY, int previousTarget,
         boolean walking, int sessionLeft, boolean earlyLast, int[] distance, boolean[] reachable, int[] collect)
     {
         boolean endgame = sessionLeft > 0 && sessionLeft <= ENDGAME
             && endsAsBurstStarts(colour, ticksUntilMove, sessionLeft);
-        boolean floor = TogLayout.isFloor(playerX, playerY);
-        int startX = floor ? playerX : TogLayout.ENTRY_X;
-        int startY = floor ? playerY : TogLayout.ENTRY_Y;
+        int startX = TogLayout.startX(playerX, playerY);
+        int startY = TogLayout.startY(playerX, playerY);
         // the start and every collect tile are on the cross
         int[] fromStart = TogLayout.floorDistances(startX, startY);
         int playerWall = TogLayout.wallAtCollectTile(playerX, playerY);
         for (int wall = 0; wall < WALLS; wall++)
         {
             distance[wall] = fromStart[TogLayout.collectCell(wall)];
+            if (colour[wall] != BLUE)
+            {
+                reachable[wall] = false;
+                continue;
+            }
             int present = endgame ? Math.min(ticksUntilMove[wall], sessionLeft) : ticksUntilMove[wall];
             collect[wall] = present - STOP_DELAY - distance[wall] - START_DELAY;
-            reachable[wall] = colour[wall] == BLUE && collect[wall] >= (endgame
+            reachable[wall] = collect[wall] >= (endgame
                 ? 1
                 : MIN_COLLECT[Math.min(MIN_COLLECT.length - 1, blueRank(wall, colour, ticksUntilMove))]);
         }
@@ -201,8 +205,7 @@ final class TargetRule
         // the early target is the only wall shown, so the click goes there
         if (target >= 0 && reason != Reason.EARLY_LAST)
         {
-            reachable[target] = false;
-            second = nearestBlue(-1, reachable, distance, ticksUntilMove, prefer);
+            second = nearestBlue(target, reachable, distance, ticksUntilMove, prefer);
         }
 
         return new Decision(target, second, reason, playerWall);
@@ -220,6 +223,111 @@ final class TargetRule
             }
         }
         return rank;
+    }
+
+    // The place of the blue stream on this wall in its burst: 1 moves first, 3 moves last, 0 when
+    // unknown. The three blue streams move in a cycle of their ticks until moving, and a burst
+    // starts after the largest gap in that cycle, the gap from the last back to the first counted
+    // over the period. A stream that has moved lands with about a full period left, so it counts
+    // as the first of the next burst. 0 when:
+    // - the wall is -1 or not blue
+    // - not exactly three walls are blue
+    // - this stream moves on the same tick as another blue one
+    // - two gaps tie for the largest
+    // Not blueRank: that one ranks a stream that has moved and landed again last.
+    static int streamPlace(int wall, int[] colour, int[] ticksUntilMove, int period)
+    {
+        if (wall < 0 || colour[wall] != BLUE)
+        {
+            return 0;
+        }
+
+        int own = ticksUntilMove[wall];
+        int count = 0;
+        int rank = 0;
+        int a = 0;
+        int b = 0;
+        int c = 0;
+        for (int other = 0; other < WALLS; other++)
+        {
+            if (colour[other] != BLUE)
+            {
+                continue;
+            }
+            int ticks = ticksUntilMove[other];
+            if (other != wall)
+            {
+                if (ticks == own)
+                {
+                    return 0;
+                }
+                if (ticks < own)
+                {
+                    rank++;
+                }
+            }
+            if (count == 0)
+            {
+                a = ticks;
+            }
+            else if (count == 1)
+            {
+                b = ticks;
+            }
+            else if (count == 2)
+            {
+                c = ticks;
+            }
+            count++;
+        }
+        if (count != 3)
+        {
+            return 0;
+        }
+
+        // sort a <= b <= c
+        int swap;
+        if (a > b)
+        {
+            swap = a;
+            a = b;
+            b = swap;
+        }
+        if (b > c)
+        {
+            swap = b;
+            b = c;
+            c = swap;
+        }
+        if (a > b)
+        {
+            swap = a;
+            a = b;
+            b = swap;
+        }
+
+        // the sorted index of the burst's first stream: the one after the largest gap
+        int toB = b - a;
+        int toC = c - b;
+        int toA = a + period - c;
+        int first;
+        if (toA > toB && toA > toC)
+        {
+            first = 0;
+        }
+        else if (toB > toA && toB > toC)
+        {
+            first = 1;
+        }
+        else if (toC > toA && toC > toB)
+        {
+            first = 2;
+        }
+        else
+        {
+            return 0;
+        }
+        return Math.floorMod(rank - first, 3) + 1;
     }
 
     // Where the blue streams that are about to move can and cannot land. Once a green stream has
@@ -446,19 +554,29 @@ final class TargetRule
         return true;
     }
 
-    // Ticks until the last blue stream the Reason.WAIT step waits for has moved, 0 when none is
-    // pending.
+    // Ticks until the last blue stream of the next burst has moved, 0 without a blue stream. The
+    // blues of a burst move within BURST_WINDOW ticks of its first; one that already moved is a whole
+    // period away.
     static int waitTicks(int playerWall, int[] colour, int[] ticksUntilMove)
     {
-        int ticks = 0;
+        int first = Integer.MAX_VALUE;
         for (int wall = 0; wall < WALLS; wall++)
         {
-            if (pendingBlue(wall, playerWall, colour, ticksUntilMove))
+            if (wall != playerWall && colour[wall] == BLUE)
             {
-                ticks = Math.max(ticks, ticksUntilMove[wall]);
+                first = Math.min(first, ticksUntilMove[wall]);
             }
         }
-        return ticks;
+
+        int last = 0;
+        for (int wall = 0; wall < WALLS; wall++)
+        {
+            if (wall != playerWall && colour[wall] == BLUE && ticksUntilMove[wall] - first <= BURST_WINDOW)
+            {
+                last = Math.max(last, ticksUntilMove[wall]);
+            }
+        }
+        return last;
     }
 
     private static boolean pendingBlueMove(int playerWall, int[] colour, int[] ticksUntilMove)
