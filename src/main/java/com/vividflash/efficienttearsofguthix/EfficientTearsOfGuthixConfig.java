@@ -72,7 +72,7 @@ public interface EfficientTearsOfGuthixConfig extends Config
     @ConfigItem(
         keyName = "holdEntry",
         name = "Block entry unless correct timing",
-        description = "Holds Juna's last dialogue until the timing says now, while the Info panel is on",
+        description = "Stops you at Juna until the order is supported and the timing says now. Needs Info panel on",
         position = 35
     )
     default boolean holdEntry()
@@ -81,14 +81,14 @@ public interface EfficientTearsOfGuthixConfig extends Config
     }
 
     @ConfigItem(
-        keyName = "allowBlueFirst",
-        name = "Allow BBBGGG worlds",
-        description = "",
+        keyName = "blueFirstWorlds",
+        name = "BBBGGG Worlds",
+        description = "Block stops you at Juna on these worlds and until the order is known",
         position = 40
     )
-    default boolean allowBlueFirst()
+    default BlueFirstWorlds blueFirstWorlds()
     {
-        return true;
+        return BlueFirstWorlds.ALLOW;
     }
 
     @ConfigSection(
@@ -98,6 +98,14 @@ public interface EfficientTearsOfGuthixConfig extends Config
         closedByDefault = false
     )
     String wallsSection = "wallsSection";
+
+    @ConfigSection(
+        name = "Info Panel",
+        description = "All of these need Info panel on",
+        position = 55,
+        closedByDefault = false
+    )
+    String infoSection = "infoSection";
 
     @ConfigSection(
         name = "Interface",
@@ -184,7 +192,7 @@ public interface EfficientTearsOfGuthixConfig extends Config
     @ConfigItem(
         keyName = "showPossible",
         name = "Mark possible walls",
-        description = "Walls the next blue stream can land on",
+        description = "Walls the next blue stream can land on. Needs Wall or Tile on",
         section = wallsSection,
         position = 70
     )
@@ -207,15 +215,15 @@ public interface EfficientTearsOfGuthixConfig extends Config
     }
 
     @ConfigItem(
-        keyName = "showBad",
+        keyName = "badWallMarks",
         name = "Mark bad walls",
-        description = "Walls you should not be at",
+        description = "Walls to avoid while the streams move",
         section = wallsSection,
         position = 90
     )
-    default boolean showBad()
+    default BadWallMarks badWallMarks()
     {
-        return false;
+        return BadWallMarks.NONE;
     }
 
     @Alpha
@@ -244,9 +252,33 @@ public interface EfficientTearsOfGuthixConfig extends Config
     }
 
     @ConfigItem(
+        keyName = "streamTicksColours",
+        name = "Countdown colours",
+        description = "Heat: green, yellow, red for the first, second, last blue stream. Colour blind: white, yellow, magenta",
+        section = wallsSection,
+        position = 112
+    )
+    default CountdownColours streamTicksColours()
+    {
+        return CountdownColours.HEAT;
+    }
+
+    @ConfigItem(
+        keyName = "streamTicksPips",
+        name = "Countdown pips",
+        description = "3 squares on the first blue stream, 2 on the second, 1 on the last",
+        section = wallsSection,
+        position = 114
+    )
+    default boolean streamTicksPips()
+    {
+        return true;
+    }
+
+    @ConfigItem(
         keyName = "showDryTicks",
         name = "Dry wall countdown",
-        description = "In red, ticks until the wait at a dry wall ends",
+        description = "Ticks until the wait at a dry wall ends",
         section = wallsSection,
         position = 120
     )
@@ -258,8 +290,8 @@ public interface EfficientTearsOfGuthixConfig extends Config
     @ConfigItem(
         keyName = "showInfo",
         name = "Info panel",
-        description = "Stream order, session ticks left, and at Juna when to enter",
-        section = interfaceSection,
+        description = "Stream order, and at Juna when to enter. The settings below need it",
+        section = infoSection,
         position = 10
     )
     default boolean showInfo()
@@ -271,7 +303,7 @@ public interface EfficientTearsOfGuthixConfig extends Config
         keyName = "hideOrder",
         name = "Hide order past Juna",
         description = "",
-        section = interfaceSection,
+        section = infoSection,
         position = 15
     )
     default boolean hideOrder()
@@ -282,8 +314,8 @@ public interface EfficientTearsOfGuthixConfig extends Config
     @ConfigItem(
         keyName = "splitTimer",
         name = "Separate timer box",
-        description = "Entry timing and ticks left in their own box",
-        section = interfaceSection,
+        description = "Moves the entry timing and ticks left to their own box",
+        section = infoSection,
         position = 20
     )
     default boolean splitTimer()
@@ -292,10 +324,22 @@ public interface EfficientTearsOfGuthixConfig extends Config
     }
 
     @ConfigItem(
+        keyName = "ticksInPanel",
+        name = "Ticks left",
+        description = "Session ticks left, in the panel or the timer box",
+        section = infoSection,
+        position = 25
+    )
+    default boolean ticksInPanel()
+    {
+        return false;
+    }
+
+    @ConfigItem(
         keyName = "showSkill",
         name = "XP skill",
         description = "At Juna, the skill that gets the XP",
-        section = interfaceSection,
+        section = infoSection,
         position = 30
     )
     default boolean showSkill()
@@ -307,12 +351,24 @@ public interface EfficientTearsOfGuthixConfig extends Config
         keyName = "refreshSkill",
         name = "Refresh XP skill",
         description = "Picks the skill again after each XP gain in the cave",
-        section = interfaceSection,
+        section = infoSection,
         position = 40
     )
     default boolean refreshSkill()
     {
         return false;
+    }
+
+    @ConfigItem(
+        keyName = "nextRun",
+        name = "Next run",
+        description = "At Juna, time until the next run, counted from runs the plugin has seen, and the quest points or XP still needed",
+        section = infoSection,
+        position = 65
+    )
+    default boolean nextRun()
+    {
+        return true;
     }
 
     @ConfigItem(
@@ -328,15 +384,15 @@ public interface EfficientTearsOfGuthixConfig extends Config
     }
 
     @ConfigItem(
-        keyName = "ticksLeftPlace",
-        name = "Ticks left",
-        description = "Interface is above the time bar",
+        keyName = "ticksAboveBar",
+        name = "Ticks left above bar",
+        description = "",
         section = interfaceSection,
         position = 55
     )
-    default TicksLeftPlace ticksLeftPlace()
+    default boolean ticksAboveBar()
     {
-        return TicksLeftPlace.INTERFACE;
+        return true;
     }
 
     @ConfigItem(
@@ -354,25 +410,13 @@ public interface EfficientTearsOfGuthixConfig extends Config
     @ConfigItem(
         keyName = "loginReminder",
         name = "Login reminder",
-        description = "Chat message on login naming the skill that gets the XP while a run is open",
+        description = "Chat message with the XP skill when a run is open, going by the last run the plugin saw. Members worlds only",
         section = interfaceSection,
         position = 60
     )
     default boolean loginReminder()
     {
         return false;
-    }
-
-    @ConfigItem(
-        keyName = "nextRun",
-        name = "Next run",
-        description = "At Juna, time until the next run, counted from runs the plugin has seen, and the quest points or XP still needed",
-        section = interfaceSection,
-        position = 65
-    )
-    default boolean nextRun()
-    {
-        return true;
     }
 
     @ConfigItem(

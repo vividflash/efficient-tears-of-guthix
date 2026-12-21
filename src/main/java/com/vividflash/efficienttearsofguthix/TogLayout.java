@@ -87,6 +87,17 @@ final class TogLayout
         return (dx >= 1 && dx <= 3) || (dy >= 1 && dy <= 3);
     }
 
+    // A one tile move by dx, dy (each -1, 0 or 1) from a tile: not standing still, onto the cross,
+    // and on a diagonal not cutting a solid corner.
+    static boolean canStep(int x, int y, int dx, int dy)
+    {
+        if ((dx == 0 && dy == 0) || !isFloor(x + dx, y + dy))
+        {
+            return false;
+        }
+        return dx == 0 || dy == 0 || (isFloor(x + dx, y) && isFloor(x, y + dy));
+    }
+
     // Walking ticks between two tiles; Chebyshev distance when either one is off the cross.
     static int distance(int fromX, int fromY, int toX, int toY)
     {
@@ -194,11 +205,7 @@ final class TogLayout
                 {
                     for (int dy = -1; dy <= 1; dy++)
                     {
-                        if ((dx == 0 && dy == 0) || !isFloor(x + dx, y + dy))
-                        {
-                            continue;
-                        }
-                        if (dx != 0 && dy != 0 && (!isFloor(x + dx, y) || !isFloor(x, y + dy)))
+                        if (!canStep(x, y, dx, dy))
                         {
                             continue;
                         }

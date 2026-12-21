@@ -36,6 +36,7 @@ import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Skill;
+import net.runelite.api.WorldType;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameObjectSpawned;
 import net.runelite.api.events.GameStateChanged;
@@ -76,7 +77,7 @@ public class SkillReward
     // The game's line at the end of a run.
     static final String RUN_END_MESSAGE = "Tears collected: ";
     // The game's line when the time in the cave ends, before the reward.
-    private static final String TIME_UP_MESSAGE = "Your time in the cave is up.";
+    static final String TIME_UP_MESSAGE = "Your time in the cave is up.";
     // Ticks after the end line to wait for the reward's XP.
     static final int SUMMARY_WAIT_TICKS = 3;
     // No rule replay in the summary.
@@ -93,6 +94,9 @@ public class SkillReward
 
     @Inject
     private StreamAdvisor advisor;
+
+    @Inject
+    private NextRun nextRun;
 
     private volatile Skill skill;
     // The login screen was seen, so the next login is not a world hop.
@@ -193,7 +197,10 @@ public class SkillReward
         try
         {
             GameState state = event.getGameState();
-            if (log.isDebugEnabled())
+            // region loads repeat LOADING/LOGGED_IN with nothing new; log those only around login or a hop
+            boolean regionLoad = (state == GameState.LOADING || state == GameState.LOGGED_IN)
+                && !fromLoginScreen && !hopping;
+            if (log.isDebugEnabled() && !regionLoad)
             {
                 log.debug("[reminder] state {} fromLogin {} pending {} xp {}",
                     state, fromLoginScreen, loginPending, client.getOverallExperience());
@@ -270,12 +277,18 @@ public class SkillReward
             {
                 eligibleSeen = true;
                 runOpen.put(client.getAccountHash(), LocalDate.now(ZoneOffset.UTC));
-                log.debug("[reminder] game eligible line seen");
+                if (log.isDebugEnabled())
+                {
+                    log.debug("[reminder] game eligible line seen");
+                }
             }
             else if (event.getMessage().contains(RUN_END_MESSAGE))
             {
                 runOpen.remove(client.getAccountHash());
-                log.debug("[reminder] run done, open flag cleared");
+                if (log.isDebugEnabled())
+                {
+                    log.debug("[reminder] run done, open flag cleared");
+                }
                 if (rewardStartXp != null)
                 {
                     summaryTears = parseTears(event.getMessage());
@@ -289,7 +302,10 @@ public class SkillReward
                 replayAfterTick = client.getTickCount();
                 replay0 = NO_REPLAY;
                 replay1 = NO_REPLAY;
-                log.debug("[summary] XP read at the end of the time");
+                if (log.isDebugEnabled())
+                {
+                    log.debug("[summary] XP read at the end of the time");
+                }
             }
         }
         catch (Exception e)
@@ -367,10 +383,16 @@ public class SkillReward
         }
     }
 
-    private boolean reminderDue()
+    boolean reminderDue()
     {
-        // the open flag covers every login after the game's first one of the day
-        return !reminded && config.loginReminder() && (eligibleSeen || (loginPending && runOpen()));
+        if (reminded || !eligibleSeen && !loginPending || !config.loginReminder())
+        {
+            return false;
+        }
+        // the open flag covers the later logins of the day the game's line came, the last run those
+        // without the line; both only on worlds the run can be played on
+        return eligibleSeen || client.getWorldType().contains(WorldType.MEMBERS)
+            && (runOpen() || nextRun.openByLastRun());
     }
 
     // Posts the reminder for this skill; below the game's own line it only adds the skill.

@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import javax.inject.Inject;
+import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
 import net.runelite.api.DecorativeObject;
 import net.runelite.api.GameObject;
@@ -56,6 +57,7 @@ import net.runelite.client.ui.overlay.outline.ModelOutlineRenderer;
 // Marks the wall the rule picked, the next best one, and where the waiting blue streams can and
 // cannot land. What to mark is worked out once per game tick; a frame only projects it onto the
 // canvas.
+@Slf4j
 class TargetOverlay extends Overlay
 {
     private static final Stroke STROKE = new BasicStroke(2);
@@ -65,11 +67,14 @@ class TargetOverlay extends Overlay
     private static final int OUTLINE_FEATHER = 0;
 
     private static final Font TICKS_FONT = FontManager.getRunescapeBoldFont().deriveFont(32f);
-    private static final Color TICKS_COLOR = Color.WHITE;
-    private static final Color TICKS_ENDING_COLOR = new Color(255, 140, 0);
-    private static final int TICKS_ENDING = 3;
-    private static final Color DRY_TICKS_COLOR = Color.RED;
     private static final int TICKS_HEIGHT = 120;
+    // The pips under the stream countdown: streams in a burst, then square size, gap between squares
+    // and drop below the text's baseline in pixels.
+    private static final int PIPS = 3;
+    private static final int PIP_SIZE = 8;
+    private static final int PIP_GAP = 4;
+    private static final int PIP_DROP = 4;
+    private static final Color PIP_BORDER = Color.BLACK;
 
     // One wall to mark. A dim mark is a thin outline without a fill.
     private static final class Mark
@@ -116,6 +121,13 @@ class TargetOverlay extends Overlay
     private int ticksWall = -1;
     private String ticksText;
     private Color ticksColour;
+    // Pips under the countdown, 3 to 1 as the streams of the burst move, or 0 for no pips.
+    private int ticksPips;
+    // Width of ticksText in TICKS_FONT, measured by the first frame that draws it, -1 until then.
+    private int ticksWidth = -1;
+    // The place and scheme last logged.
+    private int loggedPlace = -1;
+    private CountdownColours loggedScheme;
 
     // The settings, read again on a config change; the advisor's revision bump that follows
     // rebuilds with them.
@@ -126,6 +138,8 @@ class TargetOverlay extends Overlay
     private volatile boolean showBad;
     private volatile boolean showStreamTicks;
     private volatile boolean showDryTicks;
+    private volatile CountdownColours ticksColours;
+    private volatile boolean showPips;
     private volatile boolean showSecond;
     private volatile Color bestColor;
     private volatile Color secondColor;
@@ -151,9 +165,11 @@ class TargetOverlay extends Overlay
         wallStyle = config.wallStyle();
         highlightTile = config.highlightTile();
         showPossible = config.showPossible();
-        showBad = config.showBad();
+        showBad = config.badWallMarks() == BadWallMarks.MOVEMENT;
         showStreamTicks = config.showStreamTicks();
         showDryTicks = config.showDryTicks();
+        ticksColours = config.streamTicksColours();
+        showPips = config.streamTicksPips();
         showSecond = config.showSecond();
         bestColor = config.bestColor();
         secondColor = config.secondColor();
@@ -161,20 +177,32 @@ class TargetOverlay extends Overlay
         badColor = config.badMarkColor();
     }
 
+    // On the client thread, once the overlay is off or has nothing to mark.
+    void dropScene()
+    {
+        marks.clear();
+        pointsView = null;
+    }
+
     @Override
     public Dimension render(Graphics2D graphics)
     {
         try
         {
+            int revision = advisor.revision();
+            boolean changed = revision != builtRevision;
+            builtRevision = revision;
             if (!advisor.inArea() || !advisor.orderSupported())
             {
+                if (changed)
+                {
+                    dropScene();
+                }
                 return null;
             }
 
-            int revision = advisor.revision();
-            if (revision != builtRevision)
+            if (changed)
             {
-                builtRevision = revision;
                 rebuild();
             }
 
@@ -208,13 +236,14 @@ class TargetOverlay extends Overlay
     {
         marks.clear();
         ticksWall = -1;
+        ticksWidth = -1;
         boolean model = highlightWall;
         boolean tile = highlightTile;
-        boolean possible = showPossible;
+        boolean possible = showPossible && (model || tile);
         boolean bad = showBad;
         boolean ticksOn = showStreamTicks;
         boolean dryOn = showDryTicks;
-        if (!model && !tile && !ticksOn && !dryOn && !possible && !bad)
+        if (!model && !tile && !ticksOn && !dryOn && !bad)
         {
             return;
         }
@@ -239,14 +268,16 @@ class TargetOverlay extends Overlay
         boolean move = advisor.shouldMove();
         boolean showSecond = (model || tile || bad) && this.showSecond;
         int second = showSecond ? advisor.secondWall() : -1;
-        if (bad || (possible && (model || tile)))
+        if (bad || possible)
         {
             int[] wallMarks = advisor.wallMarks();
             Color badColour = bad ? badColor : null;
             Color possibleColour = possible ? possibleColor : null;
+            // the best and second walls keep their own highlight, where it is drawn
+            boolean highlighted = model || tile;
             for (int other = 0; other < TogLayout.WALLS; other++)
             {
-                if (other == wall || (move && other == second && showSecond))
+                if (highlighted && (other == wall || (move && other == second && showSecond)))
                 {
                     continue;
                 }
@@ -281,17 +312,27 @@ class TargetOverlay extends Overlay
 
         int own = advisor.ownWall();
         int ticks = ticksOn && own >= 0 ? advisor.ownTicks() : 0;
+        CountdownColours scheme = ticksColours;
         if (ticks > 0)
         {
+            int place = advisor.ownPlace();
             ticksWall = own;
             ticksText = Integer.toString(ticks);
-            ticksColour = ticks <= TICKS_ENDING ? TICKS_ENDING_COLOR : TICKS_COLOR;
+            ticksColour = scheme.streamColour(place, ticks);
+            ticksPips = showPips && place > 0 ? PIPS + 1 - place : 0;
+            if (log.isDebugEnabled() && (place != loggedPlace || scheme != loggedScheme))
+            {
+                loggedPlace = place;
+                loggedScheme = scheme;
+                log.debug("[countdown] place {} ticks {} scheme {}", place, ticks, scheme);
+            }
         }
         else if (dryOn && own >= 0 && advisor.dryTicks() > 0)
         {
             ticksWall = own;
             ticksText = Integer.toString(advisor.dryTicks());
-            ticksColour = DRY_TICKS_COLOR;
+            ticksColour = scheme.dryColour();
+            ticksPips = 0;
         }
     }
 
@@ -397,22 +438,50 @@ class TargetOverlay extends Overlay
 
         Font previous = graphics.getFont();
         graphics.setFont(TICKS_FONT);
-        Point location = Perspective.getCanvasTextLocation(client, graphics, local, ticksText, TICKS_HEIGHT);
-        if (location != null)
+        // not getCanvasTextLocation, which measures the text on every frame
+        Point centre = Perspective.localToCanvas(client, local, pointsView.getPlane(), TICKS_HEIGHT);
+        if (centre != null)
         {
+            if (ticksWidth < 0)
+            {
+                ticksWidth = graphics.getFontMetrics().stringWidth(ticksText);
+            }
+            Point location = new Point(centre.getX() - ticksWidth / 2, centre.getY());
             OverlayUtil.renderTextLocation(graphics, location, ticksText, ticksColour);
+            if (ticksPips > 0)
+            {
+                pips(graphics, centre.getX(), centre.getY() + PIP_DROP);
+            }
         }
         graphics.setFont(previous);
     }
 
+    // One square per stream of the burst still to move, this one included, centred on centreX from
+    // top down, each with a dark border.
+    private void pips(Graphics2D graphics, int centreX, int top)
+    {
+        int left = centreX - (ticksPips * PIP_SIZE + (ticksPips - 1) * PIP_GAP) / 2;
+        graphics.setColor(PIP_BORDER);
+        for (int pip = 0; pip < ticksPips; pip++)
+        {
+            graphics.drawRect(left + pip * (PIP_SIZE + PIP_GAP) - 1, top - 1, PIP_SIZE + 1, PIP_SIZE + 1);
+        }
+        graphics.setColor(ticksColour);
+        for (int pip = 0; pip < ticksPips; pip++)
+        {
+            graphics.fillRect(left + pip * (PIP_SIZE + PIP_GAP), top, PIP_SIZE, PIP_SIZE);
+        }
+    }
+
     // Checked once per rebuild: a blue or green stream always has a model, a dry wall's object is
-    // asked.
+    // asked for either hull, like streamHull.
     private boolean hasModel(int wall)
     {
         Tile tile = advisor.wallTile(wall);
         DecorativeObject tears = tile == null ? null : tile.getDecorativeObject();
         return tears != null
-            && (StreamAdvisor.colourOf(tears.getId()) != TargetRule.EMPTY || tears.getConvexHull() != null);
+            && (StreamAdvisor.colourOf(tears.getId()) != TargetRule.EMPTY || tears.getConvexHull() != null
+                || tears.getConvexHull2() != null);
     }
 
     // Draws the object on the wall in the wall style; without a model, the hull of what stands

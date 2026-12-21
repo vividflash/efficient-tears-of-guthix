@@ -39,10 +39,13 @@ import net.runelite.api.GameState;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.StatChanged;
 import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.events.RuneScapeProfileChanged;
 import net.runelite.client.util.QuantityFormatter;
 
@@ -62,9 +65,14 @@ public class NextRun
     static final String NEEDS_BREAK = " or ";
     private static final int DAYS_BETWEEN_RUNS = 7;
     private static final long XP_NEEDED = 100_000;
+    // 200M XP in each of 25 skills, more than any account can hold.
+    private static final long MAX_TOTAL_XP = 25 * 200_000_000L;
 
     @Inject
     private Client client;
+
+    @Inject
+    private ClientThread clientThread;
 
     @Inject
     private ConfigManager configManager;
@@ -80,12 +88,16 @@ public class NextRun
     private SkillReward skillReward;
 
     private volatile boolean show;
-    // The stored values below are read; cleared on the login screen and an RS profile change.
+    // The stored values below are read; cleared on the login screen and a profile change.
     private volatile boolean loaded;
     // The last run seen, null where nothing is stored.
     private LocalDate runDate;
     private Long runXp;
-    // Ticks left until the XP after a run is read, 0 when none is due.
+    // Total XP when the time in the cave ended while the reward's XP is still to come, -1 otherwise.
+    private long timeUpXp = -1;
+    // Total XP right after the reward's XP came, until the run's end line stores it; -1 for none.
+    private long rewardXp = -1;
+    // Ticks left until the XP after a run is read without the reward's XP seen, 0 when none is due.
     private int baselineWait;
     // The shown texts, null for no line.
     private volatile String next;
@@ -127,9 +139,23 @@ public class NextRun
         return closed;
     }
 
+    // The stored last run says the next one is open, on login anywhere. False without a stored run.
+    boolean openByLastRun()
+    {
+        if (!loaded)
+        {
+            load();
+        }
+        return runDate != null
+            && READY.equals(nextText(runDate, runXp, client.getVarbitValue(VarbitID.TOG_QP_BEFORE_RETURN), false,
+                Instant.now(), client.getOverallExperience(), client.getVarpValue(VarPlayerID.QP)));
+    }
+
     private void reset()
     {
         loaded = false;
+        timeUpXp = -1;
+        rewardXp = -1;
         baselineWait = 0;
         next = null;
         needs = null;
@@ -146,6 +172,8 @@ public class NextRun
         else if (event.getGameState() == GameState.HOPPING)
         {
             // the baseline stays missing rather than being read on another world
+            timeUpXp = -1;
+            rewardXp = -1;
             baselineWait = 0;
         }
     }
@@ -153,7 +181,26 @@ public class NextRun
     @Subscribe
     public void onRuneScapeProfileChanged(RuneScapeProfileChanged event)
     {
-        loaded = false;
+        profileChanged();
+    }
+
+    // A RuneLite profile switch, which works in game too; posted on the switching thread.
+    @Subscribe
+    public void onProfileChanged(ProfileChanged event)
+    {
+        clientThread.invoke(this::profileChanged);
+    }
+
+    // The stored values are another profile's now: no pending baseline is written into it, and the
+    // shown lines wait for the next read.
+    private void profileChanged()
+    {
+        if (log.isDebugEnabled())
+        {
+            log.debug("[nextrun] profile changed, baseline wait {} reset", baselineWait);
+        }
+        reset();
+        advisor.infoChanged();
     }
 
     // Runs are recorded with the setting off too: a skipped one would leave an older run's date.
@@ -166,14 +213,59 @@ public class NextRun
             {
                 return;
             }
-            if (event.getMessage().contains(SkillReward.RUN_END_MESSAGE))
+            String message = event.getMessage();
+            if (message.contains(SkillReward.RUN_END_MESSAGE))
             {
                 storeRun(LocalDate.now(ZoneOffset.UTC));
+            }
+            else if (message.contains(SkillReward.TIME_UP_MESSAGE) && advisor.inArea())
+            {
+                long xp = client.getOverallExperience();
+                timeUpXp = xp > 0 ? xp : -1;
+                rewardXp = -1;
             }
         }
         catch (Exception e)
         {
             advisor.report("nextRunChat", e);
+        }
+    }
+
+    // Nothing else gives XP in the cave, so the first gain after the time is up is the reward. The
+    // baseline is the total XP right then, before or after the end line, so XP gained after the
+    // reward counts towards the next run.
+    @Subscribe
+    public void onStatChanged(StatChanged event)
+    {
+        try
+        {
+            if (timeUpXp < 0)
+            {
+                return;
+            }
+            long xp = client.getOverallExperience();
+            if (xp <= timeUpXp)
+            {
+                return;
+            }
+            timeUpXp = -1;
+            if (log.isDebugEnabled())
+            {
+                log.debug("[nextrun] reward xp came, total {} end line seen {}", xp, baselineWait > 0);
+            }
+            if (baselineWait > 0)
+            {
+                baselineWait = 0;
+                storeBaseline(xp);
+            }
+            else
+            {
+                rewardXp = xp;
+            }
+        }
+        catch (Exception e)
+        {
+            advisor.report("nextRunStat", e);
         }
     }
 
@@ -184,7 +276,9 @@ public class NextRun
         {
             if (baselineWait > 0 && --baselineWait == 0)
             {
-                storeBaseline();
+                // no reward XP seen: a run without XP, or no time up line
+                timeUpXp = -1;
+                storeBaseline(client.getOverallExperience());
             }
             // the entry timing needs this with the Next run setting off too
             if (!advisor.atEntrance() || !advisor.showInfo())
@@ -227,7 +321,7 @@ public class NextRun
                 needs = needsNow;
                 if (log.isDebugEnabled())
                 {
-                    log.debug("[nextrun] shows next {} needs {} eligible {} xp {} qp {} of {}", nextNow, needsNow,
+                    log.debug("[nextrun] shows next {} gameRequirementsXpQp {} gameCooldownEligibleLine {} xp {} qp {} of {}", nextNow, needsNow,
                         eligible, xp, qp, qpTarget);
                 }
                 advisor.infoChanged();
@@ -239,26 +333,35 @@ public class NextRun
         }
     }
 
-    // Stores the run's date and drops the previous run's baseline; the new one follows once the
-    // reward's XP has arrived.
+    // Stores the run's date and drops the previous run's baseline; the new one is the total XP
+    // once the reward's XP has arrived, which may have been before this line.
     private void storeRun(LocalDate date)
     {
+        long reward = rewardXp;
+        rewardXp = -1;
         configManager.setRSProfileConfiguration(EfficientTearsOfGuthixConfig.GROUP, DATE_KEY, date.toString());
         configManager.unsetRSProfileConfiguration(EfficientTearsOfGuthixConfig.GROUP, XP_KEY);
         runDate = date;
         runXp = null;
         loaded = true;
-        // the line's own game tick counts as the first
-        baselineWait = SkillReward.SUMMARY_WAIT_TICKS + 1;
         if (log.isDebugEnabled())
         {
             log.debug("[nextrun] run done, stored date {}", date);
         }
+        if (reward > 0)
+        {
+            storeBaseline(reward);
+        }
+        else
+        {
+            // read on the reward's XP, else after the wait; the line's own game tick counts as the
+            // first
+            baselineWait = SkillReward.SUMMARY_WAIT_TICKS + 1;
+        }
     }
 
-    private void storeBaseline()
+    private void storeBaseline(long xp)
     {
-        long xp = client.getOverallExperience();
         if (xp <= 0)
         {
             return;
@@ -287,11 +390,13 @@ public class NextRun
         return configManager.getRSProfileConfiguration(EfficientTearsOfGuthixConfig.GROUP, key);
     }
 
+    // Only the yyyy-MM-dd form this plugin writes: a hand-edited year like +999999999 would make
+    // opensAt overflow on every tick at Juna.
     static LocalDate parseDate(String value)
     {
         try
         {
-            return value == null ? null : LocalDate.parse(value);
+            return value == null || value.length() != 10 ? null : LocalDate.parse(value);
         }
         catch (DateTimeParseException e)
         {
@@ -299,11 +404,14 @@ public class NextRun
         }
     }
 
+    // A total XP: above 0, as any account off Tutorial Island has, and at most MAX_TOTAL_XP, so a
+    // hand-edited value can neither meet the requirement early nor overflow the sums.
     static Long parseNumber(String value)
     {
         try
         {
-            return value == null ? null : Long.valueOf(value);
+            Long number = value == null ? null : Long.valueOf(value);
+            return number == null || number <= 0 || number > MAX_TOTAL_XP ? null : number;
         }
         catch (NumberFormatException e)
         {
@@ -318,7 +426,8 @@ public class NextRun
     }
 
     // Days and hours, under a day hours and minutes, under an hour minutes. Rounded up to the
-    // minute, so it never reads 0m.
+    // minute from whole milliseconds, so it reads 0m only in the last millisecond before the run
+    // opens, a window a 600 ms tick almost never lands in.
     static String remaining(Duration left)
     {
         long minutes = (left.toMillis() + 59_999) / 60_000;

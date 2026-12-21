@@ -27,20 +27,23 @@ package com.vividflash.efficienttearsofguthix;
 import com.google.inject.Provides;
 import java.awt.Color;
 import javax.inject.Inject;
+import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.GameState;
 import net.runelite.api.events.GameStateChanged;
-import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatMessageBuilder;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
 import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.ui.overlay.OverlayManager;
 
+@Slf4j
 @PluginDescriptor(
     name = "Efficient Tears of Guthix",
     description = "Experimental: Highlights the Efficient Spot(s) in ToG",
@@ -52,13 +55,17 @@ public class EfficientTearsOfGuthixPlugin extends Plugin
     private static final String LAST_SEEN_VERSION_KEY = "lastSeenVersion";
 
     // The release the one-time notice below belongs to, not the packaged version.
-    static final String VERSION = "0.6";
+    static final String VERSION = "0.7";
     private static final String UPDATE_MESSAGE =
         "Efficient ToG v" + VERSION
-            + ": Next Run Countdown at Juna, Perfect Run Result in the Run Summary";
+            + ": Countdown Colours and Pips show which Stream you are on and if you should get ready to move"
+            + " or wait after it, improved Performance, various Bug Fixes";
 
     // Dark red for the one-time notice, legible on either chatbox background.
     private static final Color UPDATE_MESSAGE_COLOR = new Color(0x8B0000);
+
+    @Inject
+    private ClientThread clientThread;
 
     @Inject
     private ConfigManager configManager;
@@ -136,7 +143,16 @@ public class EfficientTearsOfGuthixPlugin extends Plugin
         eventBus.unregister(skillReward);
         skillReward.stop();
         eventBus.unregister(streamAdvisor);
-        streamAdvisor.stop();
+        // a tick or frame can still be running on the client thread
+        clientThread.invoke(this::dropScene);
+    }
+
+    // The tiles, objects and widgets kept from the last tick, so none stay in memory while off.
+    private void dropScene()
+    {
+        streamAdvisor.clear();
+        targetOverlay.dropScene();
+        barTicksOverlay.dropWidget();
     }
 
     // Shows the update notice once, on the first login after the version changes. The stored
@@ -172,13 +188,24 @@ public class EfficientTearsOfGuthixPlugin extends Plugin
         if (CONFIG_GROUP.equals(event.getGroup()) && event.getProfile() == null
             && !LAST_SEEN_VERSION_KEY.equals(event.getKey()))
         {
-            // before the advisor: its revision bump rebuilds overlays that read these caches
-            skillReward.configChanged();
-            nextRun.configChanged();
-            entryGuard.configChanged();
-            targetOverlay.configChanged();
-            streamAdvisor.configChanged();
+            if (log.isDebugEnabled())
+            {
+                log.debug("[config] changed {}: {} -> {}", event.getKey(), event.getOldValue(), event.getNewValue());
+            }
+            // the config panel posts this on its own thread; game ticks run on the client thread
+            clientThread.invoke(this::refreshConfig);
         }
+    }
+
+    // On the client thread, so no game tick runs in the middle of the refresh.
+    private void refreshConfig()
+    {
+        // before the advisor: its revision bump rebuilds overlays that read these caches
+        skillReward.configChanged();
+        nextRun.configChanged();
+        entryGuard.configChanged();
+        targetOverlay.configChanged();
+        streamAdvisor.configChanged();
     }
 
     @Provides
