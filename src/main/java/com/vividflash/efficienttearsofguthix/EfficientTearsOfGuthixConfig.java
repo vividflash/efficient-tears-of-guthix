@@ -416,7 +416,7 @@ public interface EfficientTearsOfGuthixConfig extends Config
     )
     default boolean loginReminder()
     {
-        return false;
+        return true;
     }
 
     @ConfigItem(

@@ -1,15 +1,44 @@
 # Efficient Tears of Guthix
 
 Feeling inefficient at collecting tears?\
-This plugin highlights the most efficient spot(s) to pick in Tears of Guthix.
+This plugin highlights the most efficient spot(s).
+
+It tells you when to enter, which wall to click and when to move to the next one.
+
+It works on worlds where three streams of one colour come right after each other.
+Pick a world with the green streams first (`GGGBBB`), blue first (`BBBGGG`) works
+too.
+
+To find a good world, hop or use a world helper like the Tears of Guthix
+Crowdsourcing [plugin](https://runelite.net/plugin-hub/show/tog-crowdsourcing) or
+[website](https://togcrowdsourcing.com/).
 
 ## Features
 
-Works on `GGGBBB` and `BBBGGG` worlds.
+**Before the run**
 
-Next to this plugin you only need a world helper, like the Tears of Guthix
-Crowdsourcing [plugin](https://runelite.net/plugin-hub/show/tog-crowdsourcing) or
-[website](https://togcrowdsourcing.com/).
+- Tells you at login when your tears are ready to collect.
+- Shows the order of the green and blue streams at Juna, so you know if this is
+  a good world.
+- Tells you when to enter, and stops you if you try to enter at a bad time.
+- Shows which skill will get the XP, and when you can collect tears again.
+
+**During the run**
+
+- Marks the best wall and the second best wall, with the tile in front of them,
+  and shows when you should stay where you are.
+- Shows how many ticks are left until your blue stream moves. Colours and small
+  squares show if it is the first, second or last blue stream.
+- Marks the walls where the next blue stream can appear.
+- Left click on a green wall only walks, so you don't lose tears by accident.
+- Shows the tears you win or lose, and how much time you have left.
+
+**After the run**
+
+- Tells you in chat how many tears and how much XP you got, and how many tears
+  a perfect run would give.
+
+## Settings
 
 **General**
 
@@ -29,7 +58,7 @@ Crowdsourcing [plugin](https://runelite.net/plugin-hub/show/tog-crowdsourcing) o
   while you stand on it. Default `on`.
 - **Wall style**: how a wall with a stream is marked. `Outline` of the stream,
   or `Hull` of the stream filled in. Default `Outline`.
-- **Tile**: marks the tile to stand on in front of those walls. Default `on`.
+- **Tile**: marks the tile in front of those walls. Default `on`.
 - **Second best**: the next best wall in **Second best colour**, while you
   are not at the best wall. Default `on`.
 - **Mark possible walls**: where the next blue stream can land, in
@@ -66,6 +95,6 @@ Crowdsourcing [plugin](https://runelite.net/plugin-hub/show/tog-crowdsourcing) o
   `on`.
 - **Ticks left follows bar**: centred above the remaining bar. Default `off`.
 - **Login reminder**: chat message when a run is open, with the XP skill.
-  Default `off`.
+  Default `on`.
 - **Run summary**: chat message with your tears, XP and the perfect run result
   at reaction speed `0` and `1`. Default `on`.

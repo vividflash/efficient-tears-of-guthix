@@ -46,7 +46,7 @@ import net.runelite.client.ui.overlay.OverlayManager;
 @Slf4j
 @PluginDescriptor(
     name = "Efficient Tears of Guthix",
-    description = "Experimental: Highlights the Efficient Spot(s) in ToG",
+    description = "When to Enter, Which Wall to Click and When to Move. Toolkit with Login Reminder, Countdowns, Misclick Guards and Run Summary for ToG",
     tags = {"tears", "guthix", "tog", "minigame"}
 )
 public class EfficientTearsOfGuthixPlugin extends Plugin
